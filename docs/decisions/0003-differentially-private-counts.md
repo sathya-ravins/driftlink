@@ -36,5 +36,13 @@ link was shared with one person, a count of 1 at 14:00 says when they opened it.
 - Totals over many hours add the noise of each hour; over 100 hours the error is
   about 14 clicks either way.
 - The current hour is not shown until it closes.
+- Which hours have a published count is not hidden. An hour with no clicks never
+  gets an open count, so it is never published, and the stats endpoint simply leaves
+  it out; an hour with one click is published, possibly as 0. Someone watching the
+  stats can therefore tell "no clicks" from "at least one click" exactly. Closing
+  this needs a published count, with noise, for every hour of every link, either
+  written by the hourly job (one write per link per hour) or derived at read time
+  from a keyed hash of code and hour so repeated reads return the same noise. This
+  is the main gap in the design and the next thing to fix.
 - The guarantee is per click. Repeat visits by one person are not bounded; that would
   need a visitor identifier, which is what this design avoids storing.

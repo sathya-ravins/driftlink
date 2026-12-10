@@ -33,18 +33,19 @@ jobs:
           uv run mypy
           uv run pytest --cov --cov-report=term
 
-      # Node (runs only when the repo has a package.json)
-      - if: hashFiles('package.json') != ''
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      # Dashboard (web/)
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
-      - if: hashFiles('package.json') != ''
+          cache-dependency-path: web/package-lock.json
+      - working-directory: web
         run: |
           npm ci
           npm run lint
           npm run typecheck
           npm test
+          npm run build
 
       - name: style check
         run: bash tools/style-check.sh

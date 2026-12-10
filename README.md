@@ -17,6 +17,23 @@ make lint
 make test
 ```
 
+The dashboard needs Node 22.12 or later:
+
+```bash
+cd web && npm ci && npm test && npm run build
+```
+
+To click around, run the API locally (fake DynamoDB, two demo links with a day of
+made-up clicks) and the dashboard dev server in another terminal:
+
+```bash
+PYTHONPATH=src uv run python tools/local_api.py --demo
+```
+
+```bash
+cd web && npm run dev
+```
+
 ## What I learned
 
 ### Technical

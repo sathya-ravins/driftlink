@@ -21,3 +21,4 @@ data/interim/
 *.ckpt
 *.pt
 .DS_Store
+.claude/

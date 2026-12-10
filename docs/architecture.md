@@ -59,6 +59,8 @@ The noise is discrete Laplace with scale 1/epsilon (default epsilon 1.0), see
   a batch, Lambda retries the whole batch and some clicks are counted twice. Fixing
   this needs a per-event idempotency record, which doubles the writes per click; with
   noise of a few clicks either way already on every count, I left it.
+- Hours with no clicks are never published, so the stats show exactly which hours
+  had at least one click. See ADR 0003 for the fix.
 - Privacy is per click, not per person. Someone who clicks 10 times changes a count
   by 10, and the guarantee for them weakens to 10 x epsilon.
 - An hour that stays unpublished for more than 24 hours (the job was down) is not
@@ -101,3 +103,16 @@ Fetching URLs chosen by strangers is an SSRF risk, handled in `fetch.py`
   needs a sparse "next check due" index and a fan-out (SQS) to parallel workers.
 - Pages that render their text with JavaScript have little visible text in the HTML,
   so their fingerprint says little. Such pages rarely show drift, rather than often.
+
+## Dashboard
+
+`web/` is a SvelteKit 3 app built as static files (adapter-static, SPA fallback),
+meant for S3 + CloudFront, that calls the API from the browser:
+
+- `/` shortens a URL and shows the short link in large type, and lists links made in
+  this browser (localStorage; the API has no accounts and no "list links" route).
+- `/links/{code}` shows the drift state, the last 24 closed hours of published counts
+  as a bar chart with a table alternative, and what the noise means in clicks.
+
+Locally, `tools/local_api.py` serves the API Lambda over HTTP with moto in the same
+process, and stands in for the stream by draining click events before each request.
