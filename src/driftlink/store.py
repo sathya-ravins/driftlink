@@ -10,12 +10,21 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from driftlink.codes import random_code
+from botocore.exceptions import ClientError
+
+from driftlink import codes
 
 if TYPE_CHECKING:
     from mypy_boto3_dynamodb.service_resource import Table
 
 META = "META"
+# Five draws in a row only collide if the table is close to full; at that point
+# failing loudly is better than looping (docs/decisions/0002-random-short-codes.md).
+MAX_CODE_ATTEMPTS = 5
+
+
+class CodeSpaceExhaustedError(RuntimeError):
+    """Every attempted code was already taken."""
 
 
 def link_key(code: str) -> dict[str, str]:
@@ -34,11 +43,22 @@ class LinkStore:
         self._table = table
 
     def create(self, url: str) -> Link:
-        link = Link(code=random_code(), url=url, created_at=_now_iso())
-        self._table.put_item(
-            Item={**link_key(link.code), "url": link.url, "created_at": link.created_at}
-        )
-        return link
+        created_at = _now_iso()
+        for _ in range(MAX_CODE_ATTEMPTS):
+            link = Link(code=codes.random_code(), url=url, created_at=created_at)
+            try:
+                # The condition is checked inside DynamoDB as part of the write,
+                # so two creates that draw the same code cannot both succeed.
+                self._table.put_item(
+                    Item={**link_key(link.code), "url": link.url, "created_at": created_at},
+                    ConditionExpression="attribute_not_exists(pk)",
+                )
+            except ClientError as error:
+                if error.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                    raise
+                continue
+            return link
+        raise CodeSpaceExhaustedError(f"no free code after {MAX_CODE_ATTEMPTS} attempts")
 
     def get(self, code: str) -> Link | None:
         item = self._table.get_item(Key=link_key(code)).get("Item")

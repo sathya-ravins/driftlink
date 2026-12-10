@@ -6,7 +6,7 @@ import secrets
 
 ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 # 62**7 is about 3.5 trillion codes, so random draws rarely collide until the
-# table holds billions of links.
+# table holds billions of links (see docs/decisions/0002-random-short-codes.md).
 CODE_LENGTH = 7
 CODE_SPACE = len(ALPHABET) ** CODE_LENGTH
 

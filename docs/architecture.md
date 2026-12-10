@@ -22,7 +22,10 @@ partition, so the dashboard reads a link and its counts with one query.
 ## Requests
 
 - `POST /links` validates the body with Pydantic (http and https only, no extra
-  fields), refuses links that point back at the shortener, and stores the link.
+  fields), refuses links that point back at the shortener, and stores the link
+  under a random code with `attribute_not_exists(pk)`. A collision draws a new code;
+  after 5 collisions in a row the API answers 503
+  ([ADR 0002](decisions/0002-random-short-codes.md)).
 - `GET /{code}` checks the code's shape before touching DynamoDB, then answers with
   a 302. A 301 would be cached by browsers indefinitely, so later clicks would never
   reach the service and a changed destination could not be flagged.

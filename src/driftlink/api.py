@@ -19,7 +19,7 @@ from pydantic import ValidationError
 
 from driftlink.codes import is_valid_code
 from driftlink.models import CreateLinkRequest
-from driftlink.store import Link, LinkStore
+from driftlink.store import CodeSpaceExhaustedError, Link, LinkStore
 
 Response = dict[str, Any]
 
@@ -65,7 +65,10 @@ def create_link(raw_body: str | None) -> Response:
     if request.url.host == urlsplit(public_base_url()).hostname:
         return _json(422, {"error": "links to this shortener are not allowed"})
 
-    link = link_store().create(str(request.url))
+    try:
+        link = link_store().create(str(request.url))
+    except CodeSpaceExhaustedError:
+        return _json(503, {"error": "could not allocate a short code, try again"})
     return _json(201, _link_body(link))
 
 
