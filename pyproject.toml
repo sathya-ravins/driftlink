@@ -1,0 +1,52 @@
+[project]
+name = "driftlink"
+version = "0.1.0"
+description = "Lambda functions behind the driftlink URL shortener."
+requires-python = ">=3.12,<3.13"
+# The Lambda runtime ships boto3; these two are bundled into the deployment zip.
+dependencies = [
+  "httpx>=0.28",
+  "pydantic>=2.12",
+]
+
+[dependency-groups]
+dev = [
+  "boto3>=1.44",
+  "boto3-stubs[dynamodb]>=1.44",
+  "moto[dynamodb]>=5.2",
+  "mypy>=2.4",
+  "pytest>=9.2",
+  "pytest-cov>=7.1",
+  "pytest-xdist>=3.8",
+  "ruff>=0.17",
+]
+
+[tool.uv]
+package = false
+# Resolve only releases at least a week old, so a compromised or broken upload
+# has time to be yanked before it reaches the lock file.
+exclude-newer = "7 days"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["web"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PT"]
+
+[tool.mypy]
+files = ["src", "tests"]
+mypy_path = "src"
+strict = true
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.coverage.run]
+source = ["src"]
+
+[tool.coverage.report]
+fail_under = 80

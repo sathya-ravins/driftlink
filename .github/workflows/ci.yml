@@ -25,12 +25,12 @@ jobs:
         with:
           enable-cache: true
       - if: hashFiles('pyproject.toml') != ''
-        run: uv sync --frozen --all-extras
+        run: uv sync --frozen
       - if: hashFiles('pyproject.toml') != ''
         run: |
           uv run ruff check .
           uv run ruff format --check .
-          uv run mypy src
+          uv run mypy
           uv run pytest --cov --cov-report=term
 
       # Node (runs only when the repo has a package.json)

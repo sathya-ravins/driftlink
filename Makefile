@@ -3,11 +3,11 @@ SAFE := tools/safe-run.sh
 .PHONY: setup lint test check up down
 
 setup:
-	uv sync --all-extras
+	uv sync
 	pre-commit install
 
 lint:
-	uv run ruff check . && uv run ruff format --check . && uv run mypy src
+	uv run ruff check . && uv run ruff format --check . && uv run mypy
 
 test:
 	$(SAFE) uv run pytest -n 2
