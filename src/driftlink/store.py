@@ -6,10 +6,13 @@ its click counts come back from one query. The link itself is the ``META`` item.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import cache
 from typing import TYPE_CHECKING
 
+import boto3
 from botocore.exceptions import ClientError
 
 from driftlink import codes
@@ -25,6 +28,11 @@ MAX_CODE_ATTEMPTS = 5
 
 class CodeSpaceExhaustedError(RuntimeError):
     """Every attempted code was already taken."""
+
+
+@cache
+def default_table() -> Table:
+    return boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
 
 
 def link_key(code: str) -> dict[str, str]:

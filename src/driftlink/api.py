@@ -1,32 +1,35 @@
 """HTTP API entry point (API Gateway HTTP API, payload format 2.0).
 
 Routes:
-    POST /links   create a short link from {"url": ...}
-    GET  /{code}  redirect to the link's destination
+    POST /links                create a short link from {"url": ...}
+    GET  /{code}               redirect to the link's destination
+    GET  /links/{code}/stats   the link and its published hourly click counts
 """
 
 from __future__ import annotations
 
 import base64
 import json
+import logging
 import os
-from functools import cache
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
-import boto3
+from botocore.exceptions import ClientError
 from pydantic import ValidationError
 
+from driftlink import clicks
 from driftlink.codes import is_valid_code
 from driftlink.models import CreateLinkRequest
-from driftlink.store import CodeSpaceExhaustedError, Link, LinkStore
+from driftlink.store import CodeSpaceExhaustedError, Link, LinkStore, default_table
 
 Response = dict[str, Any]
+logger = logging.getLogger(__name__)
 
 
-@cache
 def link_store() -> LinkStore:
-    return LinkStore(boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"]))
+    return LinkStore(default_table())
 
 
 def public_base_url() -> str:
@@ -72,10 +75,20 @@ def create_link(raw_body: str | None) -> Response:
     return _json(201, _link_body(link))
 
 
+def _find_link(code: str) -> Link | None:
+    return link_store().get(code) if is_valid_code(code) else None
+
+
 def redirect(code: str) -> Response:
-    link = link_store().get(code) if is_valid_code(code) else None
+    link = _find_link(code)
     if link is None:
         return _json(404, {"error": "no link with that code"})
+    try:
+        clicks.record_click(default_table(), code, datetime.now(UTC))
+    except ClientError:
+        # Losing one click from the counts is better than failing the visitor's
+        # redirect, which is the thing they came for.
+        logger.exception("could not record click for %s", code)
     # 302, not 301: browsers cache a 301 forever and stop asking us, which
     # would hide clicks and make a changed destination impossible to flag.
     return {
@@ -83,6 +96,21 @@ def redirect(code: str) -> Response:
         "headers": {"location": link.url, "cache-control": "private, max-age=0"},
         "body": "",
     }
+
+
+def link_stats(code: str) -> Response:
+    link = _find_link(code)
+    if link is None:
+        return _json(404, {"error": "no link with that code"})
+    hourly = clicks.published_counts(default_table(), code)
+    return _json(
+        200,
+        {
+            **_link_body(link),
+            "privacy_epsilon": clicks.privacy_epsilon(),
+            "hourly_clicks": [{"hour": hour, "clicks": count} for hour, count in hourly],
+        },
+    )
 
 
 def handler(event: dict[str, Any], _context: object) -> Response:
@@ -94,4 +122,6 @@ def handler(event: dict[str, Any], _context: object) -> Response:
         return create_link(body)
     if route == "GET /{code}":
         return redirect(event["pathParameters"]["code"])
+    if route == "GET /links/{code}/stats":
+        return link_stats(event["pathParameters"]["code"])
     return _json(404, {"error": "not found"})

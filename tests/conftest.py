@@ -7,7 +7,7 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from driftlink import api
+from driftlink import store
 
 if TYPE_CHECKING:
     from mypy_boto3_dynamodb.service_resource import Table
@@ -33,9 +33,17 @@ def table(monkeypatch: pytest.MonkeyPatch) -> Iterator[Table]:
             AttributeDefinitions=[
                 {"AttributeName": "pk", "AttributeType": "S"},
                 {"AttributeName": "sk", "AttributeType": "S"},
+                {"AttributeName": "open_hour", "AttributeType": "S"},
+            ],
+            GlobalSecondaryIndexes=[
+                {
+                    "IndexName": "open-hours",
+                    "KeySchema": [{"AttributeName": "open_hour", "KeyType": "HASH"}],
+                    "Projection": {"ProjectionType": "ALL"},
+                }
             ],
             BillingMode="PAY_PER_REQUEST",
         )
-        api.link_store.cache_clear()
+        store.default_table.cache_clear()
         yield boto3.resource("dynamodb").Table(TABLE)
-    api.link_store.cache_clear()
+    store.default_table.cache_clear()
