@@ -1,0 +1,29 @@
+id: 2
+slug: driftlink
+title: "Serverless URL Shortener with Real-Time Analytics"
+domain: "Backend / Serverless"
+cloud: "AWS (API Gateway, Lambda, DynamoDB, DynamoDB Streams, Kinesis Data Firehose)"
+pitch: "A URL shortener that notices when the page behind a link has changed since it was shared, and counts clicks without storing who clicked."
+local: "moto server for API Gateway, Lambda and DynamoDB; SvelteKit dev server."
+logins: ["AWS account for deploy"]
+style:
+  name: "Neo-brutalist"
+  framework: "SvelteKit (Svelte 5 runes)"
+  notes: "Thick black borders, hard offset shadows, monospace numbers, flat primary colours, visible grid. Big type for the short link itself."
+stack:
+  - {name: "SvelteKit", area: frontend, why: "Small bundles and simple reactivity via runes; server routes are handy for local mocking."}
+  - {name: "AWS Lambda (Python 3.12)", area: backend, why: "Each endpoint is a short function; scales to zero when unused."}
+  - {name: "DynamoDB (single-table design)", area: data, why: "Key lookups by short code in single-digit milliseconds; conditional writes prevent code collisions."}
+  - {name: "DynamoDB Streams", area: data, why: "Click events flow to analytics asynchronously, so redirects stay fast."}
+  - {name: "Pydantic v2", area: backend, why: "Validates request bodies and gives clear errors for bad URLs."}
+  - {name: "httpx", area: backend, why: "Async HTTP client used to fetch destination pages for drift checks, with timeouts."}
+  - {name: "simhash (own implementation)", area: backend, why: "Content fingerprint that tolerates small edits; written by hand so it can be explained line by line."}
+  - {name: "moto + pytest", area: testing, why: "Tests the full API against fake AWS services."}
+  - {name: "k6", area: testing, why: "Load test for redirect latency at p95."}
+unique:
+  - {name: "Drift-aware links", what: "When a link is created, the destination is fingerprinted. A scheduled job re-fingerprints it; if the content drifted beyond a threshold, visitors see an interstitial showing what changed and when.", why: "Short links normally hide link rot and silent edits. This makes them honest."}
+  - {name: "Private click counts", what: "Analytics store only per-hour counts with calibrated Laplace noise (differential privacy), never IPs or user agents.", why: "Shows how to get useful analytics while storing no personal data, a UK GDPR talking point."}
+milestones: ["Create/redirect API with tests", "Collision-safe code generation", "Click stream to hourly aggregates", "Drift fingerprinting job", "Neo-brutalist dashboard", "Load test and p95 numbers"]
+concepts: ["Base62 encoding", "Conditional writes", "Event-driven analytics", "Differential privacy basics", "Locality-sensitive hashing", "HTTP 301 vs 302"]
+interview: ["Why a 302 and not a 301 for analytics?", "How do you avoid two links getting the same code?", "What does the epsilon in your noise mean?", "How would this handle 10k redirects per second?"]
+risks: ["Fetching arbitrary URLs is an SSRF risk: block private IP ranges", "Dynamic pages drift constantly: tune threshold, ignore scripts"]
