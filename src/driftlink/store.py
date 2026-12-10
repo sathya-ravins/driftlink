@@ -10,7 +10,7 @@ import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import boto3
 from botocore.exceptions import ClientError
@@ -40,10 +40,25 @@ def link_key(code: str) -> dict[str, str]:
 
 
 @dataclass(frozen=True)
+class DriftNotice:
+    """Why a visitor should see the interstitial before being sent on."""
+
+    gone: bool
+    since: str
+    baseline_at: str
+    baseline_title: str
+    baseline_excerpt: str
+    current_title: str
+    current_excerpt: str
+    drift_bits: int
+
+
+@dataclass(frozen=True)
 class Link:
     code: str
     url: str
     created_at: str
+    drift: DriftNotice | None = None
 
 
 class LinkStore:
@@ -72,7 +87,28 @@ class LinkStore:
         item = self._table.get_item(Key=link_key(code)).get("Item")
         if item is None:
             return None
-        return Link(code=code, url=str(item["url"]), created_at=str(item["created_at"]))
+        return Link(
+            code=code,
+            url=str(item["url"]),
+            created_at=str(item["created_at"]),
+            drift=_drift_notice(item),
+        )
+
+
+def _drift_notice(item: dict[str, Any]) -> DriftNotice | None:
+    since = item.get("gone_since") or item.get("drifted_at")
+    if since is None:
+        return None
+    return DriftNotice(
+        gone="gone_since" in item,
+        since=str(since),
+        baseline_at=str(item["baseline_at"]),
+        baseline_title=str(item.get("baseline_title", "")),
+        baseline_excerpt=str(item.get("baseline_excerpt", "")),
+        current_title=str(item.get("current_title", "")),
+        current_excerpt=str(item.get("current_excerpt", "")),
+        drift_bits=int(item.get("drift_bits", 0)),
+    )
 
 
 def _now_iso() -> str:

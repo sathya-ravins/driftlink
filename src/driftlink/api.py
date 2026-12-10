@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 from botocore.exceptions import ClientError
 from pydantic import ValidationError
 
-from driftlink import clicks
+from driftlink import clicks, interstitial
 from driftlink.codes import is_valid_code
 from driftlink.models import CreateLinkRequest
 from driftlink.store import CodeSpaceExhaustedError, Link, LinkStore, default_table
@@ -45,11 +45,15 @@ def _json(status: int, body: dict[str, Any]) -> Response:
 
 
 def _link_body(link: Link) -> dict[str, Any]:
+    drift = link.drift
     return {
         "code": link.code,
         "short_url": f"{public_base_url()}/{link.code}",
         "url": link.url,
         "created_at": link.created_at,
+        "drift": None
+        if drift is None
+        else {"gone": drift.gone, "since": drift.since, "drift_bits": drift.drift_bits},
     }
 
 
@@ -89,6 +93,17 @@ def redirect(code: str) -> Response:
         # Losing one click from the counts is better than failing the visitor's
         # redirect, which is the thing they came for.
         logger.exception("could not record click for %s", code)
+    if link.drift is not None:
+        return {
+            "statusCode": 200,
+            "headers": {
+                "content-type": "text/html; charset=utf-8",
+                "content-security-policy": interstitial.CONTENT_SECURITY_POLICY,
+                "cache-control": "private, max-age=0",
+                "x-content-type-options": "nosniff",
+            },
+            "body": interstitial.render(link),
+        }
     # 302, not 301: browsers cache a 301 forever and stop asking us, which
     # would hide clicks and make a changed destination impossible to flag.
     return {

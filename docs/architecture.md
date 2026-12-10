@@ -12,6 +12,12 @@ flowchart LR
     aggregate -->|ADD exact_count| table
     scheduler([EventBridge Scheduler, hourly]) --> publish[publish Lambda]
     publish -->|noisy count in, exact count out| table
+    table -->|stream: new links| baseline[baseline Lambda]
+    scheduler2([EventBridge Scheduler, daily]) --> driftjob[drift Lambda]
+    baseline -->|fetch| web((Destination pages))
+    driftjob -->|fetch| web
+    baseline -->|fingerprint| table
+    driftjob -->|drift_bits, drifted_at, gone_since| table
 ```
 
 ## Table layout
@@ -21,7 +27,7 @@ partition, so the dashboard reads a link and its counts with one query.
 
 | Item | pk | sk | Attributes |
 |------|----|----|------------|
-| Link | `LINK#<code>` | `META` | `url`, `created_at` |
+| Link | `LINK#<code>` | `META` | `url`, `created_at`, baseline and last-check fields |
 | Click event | `CLICK#<uuid>` | `EVENT` | `code`, `hour`, `expires_at` (TTL, 1 day) |
 | Open hour | `LINK#<code>` | `OPEN#<hour>` | `exact_count`, `open_hour` (GSI key) |
 | Published hour | `LINK#<code>` | `HOUR#<hour>` | `noisy_count` |
@@ -68,3 +74,30 @@ The noise is discrete Laplace with scale 1/epsilon (default epsilon 1.0), see
 - `GET /{code}` checks the code's shape before touching DynamoDB, then answers with
   a 302. A 301 would be cached by browsers indefinitely, so later clicks would never
   reach the service and a changed destination could not be flagged.
+
+## Drift checks
+
+1. A new link reaches the baseline function through the stream. It fetches the page,
+   and stores a 64-bit SimHash of the visible text (3-word shingles; scripts, styles
+   and SVG ignored), the title and the first 280 characters. Pages that answer with
+   an error get no baseline and are never checked.
+2. The drift function re-fetches every link with a baseline and stores the Hamming
+   distance to the baseline. At 18 bits or more the link is marked drifted
+   ([measurements](results/drift-threshold.md)); a 404 or 410 marks it gone. Both
+   keep the time they were first seen and clear when the page recovers. Timeouts and
+   connection errors are recorded in `check_error` and change nothing else.
+3. A redirect for a drifted or gone link answers 200 with an interstitial that shows
+   the title and excerpt from when the link was shared next to the latest ones, and a
+   link to continue. Page text is HTML-escaped and the response carries a CSP that
+   allows no scripts.
+
+Fetching URLs chosen by strangers is an SSRF risk, handled in `fetch.py`
+([ADR 0004](decisions/0004-ssrf-guard.md)).
+
+### Known limits
+
+- The drift job scans the whole table and fetches pages one after another, 5 s
+  timeout each, so one 15-minute Lambda run covers about 180 slow links. Past that it
+  needs a sparse "next check due" index and a fan-out (SQS) to parallel workers.
+- Pages that render their text with JavaScript have little visible text in the HTML,
+  so their fingerprint says little. Such pages rarely show drift, rather than often.
