@@ -34,6 +34,20 @@ PYTHONPATH=src uv run python tools/local_api.py --demo
 cd web && npm run dev
 ```
 
+## Deploying
+
+Nothing is deployed yet; it needs an AWS account. The stack is in `infra/`
+(API Gateway HTTP API, five Lambda functions, one DynamoDB table with a stream,
+two EventBridge schedules and a budget alert). Terraform is only validated in CI.
+
+```bash
+make package
+cd infra && cp terraform.tfvars.example terraform.tfvars   # set alert_email
+terraform init && terraform plan
+```
+
+`terraform destroy` removes everything, table included.
+
 ## What I learned
 
 ### Technical

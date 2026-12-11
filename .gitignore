@@ -22,3 +22,4 @@ data/interim/
 *.pt
 .DS_Store
 .claude/
+infra/.build/
