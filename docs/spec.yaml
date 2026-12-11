@@ -2,24 +2,29 @@ id: 2
 slug: driftlink
 title: "Serverless URL Shortener with Real-Time Analytics"
 domain: "Backend / Serverless"
-cloud: "AWS (API Gateway, Lambda, DynamoDB, DynamoDB Streams, Kinesis Data Firehose)"
+cloud: "AWS (API Gateway HTTP API, Lambda, DynamoDB, DynamoDB Streams, EventBridge Scheduler)"
 pitch: "A URL shortener that notices when the page behind a link has changed since it was shared, and counts clicks without storing who clicked."
-local: "moto server for API Gateway, Lambda and DynamoDB; SvelteKit dev server."
+local: "moto (in-process) for DynamoDB, tools/local_api.py in place of API Gateway, SvelteKit dev server."
 logins: ["AWS account for deploy"]
 style:
   name: "Neo-brutalist"
   framework: "SvelteKit (Svelte 5 runes)"
   notes: "Thick black borders, hard offset shadows, monospace numbers, flat primary colours, visible grid. Big type for the short link itself."
 stack:
-  - {name: "SvelteKit", area: frontend, why: "Small bundles and simple reactivity via runes; server routes are handy for local mocking."}
-  - {name: "AWS Lambda (Python 3.12)", area: backend, why: "Each endpoint is a short function; scales to zero when unused."}
-  - {name: "DynamoDB (single-table design)", area: data, why: "Key lookups by short code in single-digit milliseconds; conditional writes prevent code collisions."}
-  - {name: "DynamoDB Streams", area: data, why: "Click events flow to analytics asynchronously, so redirects stay fast."}
-  - {name: "Pydantic v2", area: backend, why: "Validates request bodies and gives clear errors for bad URLs."}
-  - {name: "httpx", area: backend, why: "Async HTTP client used to fetch destination pages for drift checks, with timeouts."}
-  - {name: "simhash (own implementation)", area: backend, why: "Content fingerprint that tolerates small edits; written by hand so it can be explained line by line."}
-  - {name: "moto + pytest", area: testing, why: "Tests the full API against fake AWS services."}
-  - {name: "k6", area: testing, why: "Load test for redirect latency at p95."}
+  - {name: "SvelteKit 3 + adapter-static (Svelte 5 runes)", area: frontend, why: "Small bundles and simple reactivity via runes. Built as static files with an SPA fallback so it can sit in S3 behind CloudFront and call the API from the browser."}
+  - {name: "Vite 8 + Vitest", area: frontend, why: "SvelteKit's build tool; Vitest reuses the same config to unit test the API client, hour slots and saved-links logic."}
+  - {name: "AWS Lambda (Python 3.12, arm64)", area: backend, why: "Five short functions (API, stream aggregate, hourly publish, baseline, drift check) from one package; each scales to zero when unused."}
+  - {name: "API Gateway HTTP API", area: backend, why: "Cheaper and simpler than REST APIs for three routes; payload format 2.0 gives routeKey and pathParameters directly."}
+  - {name: "DynamoDB (single-table design)", area: data, why: "Key lookups by short code; conditional writes (attribute_not_exists) prevent code collisions; a sparse GSI finds unpublished hourly counts without a scan; TTL expires click events."}
+  - {name: "DynamoDB Streams + Lambda filters", area: data, why: "Click events and new links flow to consumers asynchronously, so redirects stay fast; event filters route each item type to its function."}
+  - {name: "EventBridge Scheduler", area: backend, why: "Runs the hourly publish job and the daily drift check."}
+  - {name: "Pydantic v2", area: backend, why: "Validates request bodies; HttpUrl rejects anything but http and https, so javascript: links never become redirects."}
+  - {name: "httpx (sync client)", area: backend, why: "Fetches destination pages with timeouts and streaming reads; the sni_hostname extension lets the fetcher connect to a checked IP while TLS still verifies the real host name. Sync because the drift job is a sequential batch."}
+  - {name: "SimHash (own implementation)", area: backend, why: "Content fingerprint that tolerates small edits; written by hand with blake2b shingle hashes so it can be explained line by line."}
+  - {name: "Discrete Laplace noise (own implementation)", area: backend, why: "Differentially private hourly counts using integer noise from SystemRandom, avoiding the floating-point leak of textbook Laplace sampling."}
+  - {name: "moto + pytest (+ pytest-xdist, pytest-cov)", area: testing, why: "Tests every handler against fake DynamoDB, including conditional writes and transactions; 2 workers to keep the Mac responsive."}
+  - {name: "k6", area: testing, why: "Constant-arrival-rate load test of redirect latency at p95."}
+  - {name: "Terraform (aws ~> 6.0, archive)", area: infra, why: "Whole stack as code; only validated and linted in CI until an AWS account exists."}
 unique:
   - {name: "Drift-aware links", what: "When a link is created, the destination is fingerprinted. A scheduled job re-fingerprints it; if the content drifted beyond a threshold, visitors see an interstitial showing what changed and when.", why: "Short links normally hide link rot and silent edits. This makes them honest."}
   - {name: "Private click counts", what: "Analytics store only per-hour counts with calibrated Laplace noise (differential privacy), never IPs or user agents.", why: "Shows how to get useful analytics while storing no personal data, a UK GDPR talking point."}
@@ -27,3 +32,54 @@ milestones: ["Create/redirect API with tests", "Collision-safe code generation",
 concepts: ["Base62 encoding", "Conditional writes", "Event-driven analytics", "Differential privacy basics", "Locality-sensitive hashing", "HTTP 301 vs 302"]
 interview: ["Why a 302 and not a 301 for analytics?", "How do you avoid two links getting the same code?", "What does the epsilon in your noise mean?", "How would this handle 10k redirects per second?"]
 risks: ["Fetching arbitrary URLs is an SSRF risk: block private IP ranges", "Dynamic pages drift constantly: tune threshold, ignore scripts"]
+walkthrough:
+  overview: "Python Lambda functions in src/driftlink behind an API Gateway HTTP API, one DynamoDB table with a stream, and a SvelteKit dashboard in web/. POST /links stores a random 7-character base62 code with a conditional write. GET /{code} writes an anonymous click event and answers 302, or shows an interstitial if the destination drifted. The stream feeds click events to an aggregate function (exact count per link and hour) and new links to a baseline function (SimHash of the page). An hourly job publishes each closed hour with discrete Laplace noise and deletes the exact count; a daily job re-fingerprints every page. tools/local_api.py runs the same handler over HTTP against moto for the dashboard and the k6 test."
+  files:
+    - path: src/driftlink/codes.py
+      explanation: "Base62 encoding and random codes. random_code() draws from secrets.randbelow(62**7), about 3.5 trillion codes, and left-pads to 7 characters. is_valid_code() is checked before any DynamoDB call, so junk paths never cost a read."
+      key_lines:
+        - "secrets, not random: sequential or predictable codes would let anyone walk the table and read every link."
+    - path: src/driftlink/store.py
+      explanation: "The table handle (cached per container) and LinkStore. create() writes with ConditionExpression attribute_not_exists(pk), draws a new code on ConditionalCheckFailedException, and gives up after 5 tries with CodeSpaceExhaustedError, which the API turns into 503. get() also builds a DriftNotice when the item has drifted_at or gone_since."
+      key_lines:
+        - "Only the conditional-check error is retried; throttling and other errors propagate, which a test checks."
+    - path: src/driftlink/api.py
+      explanation: "Routes by routeKey. Create validates with Pydantic and refuses links to the shortener's own host. Redirect records the click but still redirects if that write fails, and returns the interstitial HTML with a no-script CSP for drifted or gone links. Stats returns only published (noisy) counts."
+      key_lines:
+        - "302 rather than 301, because browsers cache a 301 indefinitely and later clicks would never reach the service."
+    - path: src/driftlink/privacy.py
+      explanation: "discrete_laplace() returns the difference of two geometric samples, which is two-sided geometric noise with P(k) proportional to exp(-epsilon |k|). noisy_count() adds it and clamps at 0."
+      key_lines:
+        - "Tests check the mean, the variance 2a/(1-a)^2 and the ratio P(k)/P(k+1) = e^epsilon on 100,000 samples."
+    - path: src/driftlink/clicks.py
+      explanation: "The click pipeline. record_click() writes CLICK#<uuid> items with a 1-day TTL. count_click_events() and add_to_open_counts() turn a stream batch into one ADD per link and hour. publish_closed_hours() queries the sparse open-hours index for each of the last 24 hours and, in one transaction, adds a noisy count to HOUR#<hour> and deletes OPEN#<hour> on condition that the exact count has not changed since it was read."
+      key_lines:
+        - "ADD on the published item means clicks that arrive after an hour was published are published later as a second noisy part, not lost."
+        - "A random partition key per click event spreads a popular link's writes across partitions."
+    - path: src/driftlink/fetch.py
+      explanation: "SSRF-safe fetching. Every hop resolves the host and refuses it if any address is not global (private, loopback, link-local, CGNAT, IPv4-mapped). The request goes to the checked IP with the real name in Host and SNI, redirects are followed by hand (max 5), and at most 2 MB of text is read with a 5 s timeout."
+      key_lines:
+        - "Connecting to the checked IP closes the DNS rebinding gap between the check and the connection."
+    - path: src/driftlink/fingerprint.py
+      explanation: "Extracts title and visible text with html.parser, skipping script, style, noscript, template and svg. simhash() hashes each 3-word shingle with blake2b and keeps the sign of each bit's vote; hamming_distance() counts differing bits."
+      key_lines:
+        - "blake2b rather than hash(), which is salted per process and would give a new fingerprint on every cold start."
+    - path: src/driftlink/drift.py
+      explanation: "baseline_handler() fingerprints new links from the stream (skipping error pages). check_link() re-fetches, stores drift_bits and the current title/excerpt, sets drifted_at at 18+ bits or gone_since on 404/410 with if_not_exists so the first time is kept, and clears them when the page recovers. Fetch errors are recorded and are not drift."
+    - path: tools/local_api.py
+      explanation: "Serves the API Lambda over HTTP with moto in the same process, translating requests to payload 2.0 events. A lock serialises requests because moto is not thread-safe, and click events are drained into hourly counts before stats requests, standing in for the stream."
+    - path: web/src/routes/links/[code]/+page.svelte
+      explanation: "Stats page: loads /links/{code}/stats, shows a drift badge, the link facts, and the last 24 closed hours via lastClosedHours() and HourlyChart (SVG bars plus a table). It states the noise size, computed from epsilon."
+    - path: infra/functions.tf
+      explanation: "One zip built by make package, five functions created with for_each, each with its own role listing only the DynamoDB actions its code calls; stream consumers also get stream read permissions."
+    - path: infra/events.tf
+      explanation: "Two stream mappings with filter criteria (click events to aggregate, new META items to baseline) and two EventBridge schedules: publish at five past each hour, drift daily in a flexible window."
+    - path: loadtest/redirect.js
+      explanation: "k6 constant-arrival-rate scenario: setup creates 50 links, then GET /{code} with redirects disabled. Thresholds: p95 under 200 ms and 99.9% of checks passing."
+results:
+  - {metric: "Redirect latency, local API at 50 requests/s for 60 s", value: "p50 6.6 ms, p95 8.2 ms, p99 32.3 ms, 0 of 3,050 failed", source: "docs/results/load-test-local.md"}
+  - {metric: "Local API ceiling (200/s target)", value: "171 requests/s achieved, p95 590 ms (single lock around moto)", source: "docs/results/load-test-local.md"}
+  - {metric: "SimHash bits for 5% / 25% word edits", value: "max 17 of 64 / means 22 to 24; threshold set at 18", source: "docs/results/drift-threshold.md"}
+  - {metric: "Python tests and line coverage", value: "102 passed, 99% of 482 statements", source: "uv run pytest --cov (2026-12-11)"}
+  - {metric: "Dashboard unit tests", value: "15 passed", source: "npm test in web/ (2026-12-11)"}
+
