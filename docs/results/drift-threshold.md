@@ -29,7 +29,8 @@ are Hamming distances between 64-bit SimHash fingerprints of 3-word shingles.
 ## Choice
 
 The default threshold is 18 bits (`DRIFT_THRESHOLD_BITS`). In these runs no 5% edit
-reached 18 bits (max 17), and most 25% edits did (means 22 to 24). So typo fixes and
+reached 18 bits (max 17), and the average 25% edit was past it (means 22 to 24,
+though single trials went as low as 12). So typo fixes and
 a changed date line pass, and a substantially rewritten page is flagged.
 
 ## Limits of this measurement

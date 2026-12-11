@@ -41,8 +41,8 @@ All from local runs; nothing here is measured on AWS yet.
 - Redirects against the local API (real handler, moto DynamoDB): p95 8.2 ms at 50
   requests/s with no failures. The local server saturates at about 170 requests/s.
   Details and caveats: [docs/results/load-test-local.md](docs/results/load-test-local.md).
-- Drift threshold of 18 of 64 SimHash bits: no 5% word edit reached it in 450 trials,
-  most 25% edits did. Method and table:
+- Drift threshold of 18 of 64 SimHash bits: none of 90 trials replacing 5% of a page's
+  words reached it (max 17); 25% edits averaged 22 to 24 bits. Method and table:
   [docs/results/drift-threshold.md](docs/results/drift-threshold.md).
 - Python tests: 102, 99% line coverage. Dashboard tests: 15.
 
