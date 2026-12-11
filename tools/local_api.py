@@ -2,9 +2,8 @@
 
 API Gateway is replaced by a small translation from HTTP requests to payload
 format 2.0 events, so the dashboard and the k6 load test exercise the same
-handler code that runs in Lambda. The click pipeline (stream consumer and hourly
-publish) runs in-process: every request first feeds new click events to the
-aggregate handler, and --publish-now treats the current hour as closed.
+handler code that runs in Lambda. Click events are moved into hourly counts
+in-process, standing in for the stream, just before a stats request is answered.
 
     uv run python tools/local_api.py [--port 8787] [--demo]
 
@@ -105,6 +104,9 @@ def seed_demo() -> None:
 
 class LocalServer(ThreadingHTTPServer):
     quiet = False
+    # The default listen backlog of 5 refuses connections as soon as a load
+    # test opens more than a handful at once.
+    request_queue_size = 128
 
 
 class LambdaProxy(BaseHTTPRequestHandler):
@@ -138,7 +140,10 @@ class LambdaProxy(BaseHTTPRequestHandler):
             "isBase64Encoded": False,
         }
         with handler_lock:
-            drain_click_events()
+            # Only the stats route reads counts, so only it waits for the
+            # stand-in stream; redirects stay as cheap as they are in Lambda.
+            if route == "GET /links/{code}/stats":
+                drain_click_events()
             response = api.handler(event, None)
         payload = str(response.get("body", "")).encode()
         self.send_response(int(response["statusCode"]))

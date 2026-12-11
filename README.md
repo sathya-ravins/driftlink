@@ -34,6 +34,25 @@ PYTHONPATH=src uv run python tools/local_api.py --demo
 cd web && npm run dev
 ```
 
+## Results so far
+
+All from local runs; nothing here is measured on AWS yet.
+
+- Redirects against the local API (real handler, moto DynamoDB): p95 8.2 ms at 50
+  requests/s with no failures. The local server saturates at about 170 requests/s.
+  Details and caveats: [docs/results/load-test-local.md](docs/results/load-test-local.md).
+- Drift threshold of 18 of 64 SimHash bits: no 5% word edit reached it in 450 trials,
+  most 25% edits did. Method and table:
+  [docs/results/drift-threshold.md](docs/results/drift-threshold.md).
+- Python tests: 102, 99% line coverage. Dashboard tests: 15.
+
+## Known issues
+
+- Hours with no clicks are never published, so the stats reveal exactly which hours
+  had at least one click (ADR 0003 has the fix).
+- Stream delivery is at least once; a retried batch can count clicks twice.
+- No screenshots yet: the dashboard has been built and tested but not captured.
+
 ## Deploying
 
 Nothing is deployed yet; it needs an AWS account. The stack is in `infra/`
