@@ -117,12 +117,14 @@ def link_stats(code: str) -> Response:
     link = _find_link(code)
     if link is None:
         return _json(404, {"error": "no link with that code"})
-    hourly = clicks.published_counts(default_table(), code)
+    epsilon = clicks.privacy_epsilon()
+    created_at = datetime.fromisoformat(link.created_at)
+    hourly = clicks.settled_counts(default_table(), code, created_at, datetime.now(UTC), epsilon)
     return _json(
         200,
         {
             **_link_body(link),
-            "privacy_epsilon": clicks.privacy_epsilon(),
+            "privacy_epsilon": epsilon,
             "hourly_clicks": [{"hour": hour, "clicks": count} for hour, count in hourly],
         },
     )

@@ -35,6 +35,10 @@ EVENT_TTL = timedelta(days=1)
 # Hours to look back for counts not yet published, so one failed run of the
 # hourly job is caught by the next.
 PUBLISH_LOOKBACK_HOURS = 24
+STATS_HOURS = 24
+# The newest hour the stats show. The hour that has just closed may still be waiting
+# for the hourly job, and a gap there would say that it had clicks.
+SETTLED_HOURS_BACK = 2
 
 
 def hour_bucket(moment: datetime) -> str:
@@ -152,6 +156,47 @@ def _move_to_published(table: Table, code: str, hour: str, exact: int, noisy: in
             raise
         return False
     return True
+
+
+def settled_counts(
+    table: Table, code: str, created_at: datetime, now: datetime, epsilon: float
+) -> list[tuple[str, int]]:
+    """Published counts for the last settled hours, with noise in place of any gap.
+
+    An hour with no clicks has no open count, so the hourly job never publishes it.
+    Leaving it out would tell a reader exactly which hours had a click. Each gap
+    since the link was created gets one noisy zero, drawn on the first read and stored
+    so that asking again cannot average the noise away.
+    """
+    published = dict(published_counts(table, code))
+    current_hour = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    oldest = STATS_HOURS + SETTLED_HOURS_BACK - 1
+    settled = []
+    for hours_back in range(oldest, SETTLED_HOURS_BACK - 1, -1):
+        hour = hour_bucket(current_hour - timedelta(hours=hours_back))
+        if hour not in published:
+            if hour < hour_bucket(created_at):
+                continue
+            published[hour] = _publish_empty_hour(table, code, hour, epsilon)
+        settled.append((hour, published[hour]))
+    return settled
+
+
+def _publish_empty_hour(table: Table, code: str, hour: str, epsilon: float) -> int:
+    key = {"pk": f"LINK#{code}", "sk": f"{HOUR_PREFIX}{hour}"}
+    noisy = noisy_count(0, epsilon)
+    try:
+        table.put_item(
+            Item={**key, "noisy_count": noisy},
+            ConditionExpression="attribute_not_exists(pk)",
+        )
+    except ClientError as error:
+        if error.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+        # Another reader filled this hour first; both must see the same number.
+        stored = table.get_item(Key=key, ConsistentRead=True)["Item"]
+        return int(str(stored["noisy_count"]))
+    return noisy
 
 
 def published_counts(table: Table, code: str) -> list[tuple[str, int]]:

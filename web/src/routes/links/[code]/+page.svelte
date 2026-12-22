@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ApiError, linkStats, type LinkStats } from "#lib/api.ts";
   import HourlyChart from "#lib/HourlyChart.svelte";
-  import { lastClosedHours, noiseStandardDeviation } from "#lib/hours.ts";
+  import { lastSettledHours, noiseStandardDeviation } from "#lib/hours.ts";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
@@ -20,7 +20,7 @@
       });
   });
 
-  let slots = $derived(stats ? lastClosedHours(stats.hourly_clicks, new Date()) : []);
+  let slots = $derived(stats ? lastSettledHours(stats.hourly_clicks, new Date()) : []);
   let total = $derived(slots.reduce((sum, slot) => sum + (slot.clicks ?? 0), 0));
   let spread = $derived(stats ? noiseStandardDeviation(stats.privacy_epsilon) : 0);
 </script>
@@ -66,8 +66,8 @@
     <p class="privacy">
       Each hour's count has random noise added (epsilon {stats.privacy_epsilon}), about ±{spread.toFixed(1)}
       clicks, so you can see when a link is used but not whether one particular visit happened. Small
-      counts read slightly high because negative results are shown as 0. The current hour appears once
-      it is over.
+      counts read slightly high because negative results are shown as 0. An hour appears one
+      hour after it ends.
     </p>
   </section>
 {/if}

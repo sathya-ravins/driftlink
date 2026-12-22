@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -176,14 +176,51 @@ def test_publish_handler_reports_how_many_counts_it_published(
     assert clicks.publish_handler({}, None) == {"published": 0}
 
 
-def test_stats_endpoint_returns_only_published_hours(
+def test_every_settled_hour_since_creation_has_a_count(
+    table: Table, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(clicks, "noisy_count", lambda count, _epsilon: count + 1)
+    clicks.add_to_open_counts(table, Counter({("abc1234", "2026-12-10T09"): 5}))
+    clicks.publish_closed_hours(table, NOON, epsilon=1.0)
+
+    created = NOON - timedelta(hours=4)
+    counts = clicks.settled_counts(table, "abc1234", created, NOON, epsilon=1.0)
+
+    # 11:00 has only just closed, so it waits until the hourly job has surely run.
+    assert counts == [("2026-12-10T08", 1), ("2026-12-10T09", 6), ("2026-12-10T10", 1)]
+
+
+def test_an_empty_hour_keeps_its_first_noise(table: Table) -> None:
+    created = NOON - timedelta(days=3)
+    first = clicks.settled_counts(table, "abc1234", created, NOON, epsilon=0.1)
+
+    assert len(first) == clicks.STATS_HOURS
+    assert clicks.settled_counts(table, "abc1234", created, NOON, epsilon=0.1) == first
+
+
+def test_two_readers_of_an_empty_hour_get_the_same_count(
+    table: Table, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    table.put_item(Item={"pk": "LINK#abc1234", "sk": "HOUR#2026-12-10T10", "noisy_count": 3})
+    # This reader queried before the other one stored its number.
+    monkeypatch.setattr(clicks, "published_counts", lambda _table, _code: [])
+
+    created = NOON - timedelta(hours=2)
+    counts = clicks.settled_counts(table, "abc1234", created, NOON, epsilon=1.0)
+
+    assert counts == [("2026-12-10T10", 3)]
+
+
+def test_stats_endpoint_hides_open_and_just_closed_hours(
     table: Table, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(clicks, "noisy_count", lambda count, _epsilon: count)
     link = LinkStore(table).create("https://example.org")
-    clicks.add_to_open_counts(table, Counter({(link.code, "2026-12-10T11"): 7}))
-    clicks.publish_closed_hours(table, NOON, epsilon=1.0)
-    clicks.add_to_open_counts(table, Counter({(link.code, "2026-12-10T12"): 3}))
+    now = datetime.now(UTC)
+    settled = clicks.hour_bucket(now - timedelta(hours=3))
+    clicks.add_to_open_counts(table, Counter({(link.code, settled): 7}))
+    clicks.add_to_open_counts(table, Counter({(link.code, clicks.hour_bucket(now)): 3}))
+    clicks.publish_closed_hours(table, now, epsilon=1.0)
 
     response = api.handler(
         {"routeKey": "GET /links/{code}/stats", "pathParameters": {"code": link.code}}, None
@@ -191,7 +228,7 @@ def test_stats_endpoint_returns_only_published_hours(
     body = json.loads(response["body"])
 
     assert response["statusCode"] == 200
-    assert body["hourly_clicks"] == [{"hour": "2026-12-10T11", "clicks": 7}]
+    assert body["hourly_clicks"] == [{"hour": settled, "clicks": 7}]
     assert body["privacy_epsilon"] == 1.0
 
 

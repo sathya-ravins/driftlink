@@ -48,7 +48,11 @@ it stays small and the hourly job finds unpublished counts without a scan.
    one transaction, conditional on the exact count not having changed since it was
    read. Clicks that arrive after an hour was published are published later as a
    second noisy part.
-4. The stats endpoint returns published counts only. Exact counts are never served.
+4. The stats endpoint returns published counts only, for the 24 hours ending two hours
+   ago. The hour that just closed is held back until the publish job has run. An hour
+   since the link was created with no published count had no clicks; the first read
+   stores a noisy zero for it, so every hour has a number and repeated reads agree.
+   Exact counts are never served.
 
 The noise is discrete Laplace with scale 1/epsilon (default epsilon 1.0), see
 [ADR 0003](decisions/0003-differentially-private-counts.md).
@@ -59,8 +63,8 @@ The noise is discrete Laplace with scale 1/epsilon (default epsilon 1.0), see
   a batch, Lambda retries the whole batch and some clicks are counted twice. Fixing
   this needs a per-event idempotency record, which doubles the writes per click; with
   noise of a few clicks either way already on every count, I left it.
-- Hours with no clicks are never published, so the stats show exactly which hours
-  had at least one click. See ADR 0003 for the fix.
+- A count that grows after it was shown reveals that late clicks arrived for that hour,
+  though not how many (ADR 0003).
 - Privacy is per click, not per person. Someone who clicks 10 times changes a count
   by 10, and the guarantee for them weakens to 10 x epsilon.
 - An hour that stays unpublished for more than 24 hours (the job was down) is not
@@ -111,7 +115,7 @@ meant for S3 + CloudFront, that calls the API from the browser:
 
 - `/` shortens a URL and shows the short link in large type, and lists links made in
   this browser (localStorage; the API has no accounts and no "list links" route).
-- `/links/{code}` shows the drift state, the last 24 closed hours of published counts
+- `/links/{code}` shows the drift state, the last 24 settled hours of published counts
   as a bar chart with a table alternative, and what the noise means in clicks.
 
 Locally, `tools/local_api.py` serves the API Lambda over HTTP with moto in the same

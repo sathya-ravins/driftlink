@@ -52,7 +52,7 @@ walkthrough:
       key_lines:
         - "Tests check the mean, the variance 2a/(1-a)^2 and the ratio P(k)/P(k+1) = e^epsilon on 100,000 samples."
     - path: src/driftlink/clicks.py
-      explanation: "The click pipeline. record_click() writes CLICK#<uuid> items with a 1-day TTL. count_click_events() and add_to_open_counts() turn a stream batch into one ADD per link and hour. publish_closed_hours() queries the sparse open-hours index for each of the last 24 hours and, in one transaction, adds a noisy count to HOUR#<hour> and deletes OPEN#<hour> on condition that the exact count has not changed since it was read."
+      explanation: "The click pipeline. record_click() writes CLICK#<uuid> items with a 1-day TTL. count_click_events() and add_to_open_counts() turn a stream batch into one ADD per link and hour. publish_closed_hours() queries the sparse open-hours index for each of the last 24 hours and, in one transaction, adds a noisy count to HOUR#<hour> and deletes OPEN#<hour> on condition that the exact count has not changed since it was read. settled_counts() serves the 24 hours ending two hours ago and stores a noisy zero for any hour with no clicks, so a gap never reveals which hours were empty."
       key_lines:
         - "ADD on the published item means clicks that arrive after an hour was published are published later as a second noisy part, not lost."
         - "A random partition key per click event spreads a popular link's writes across partitions."
@@ -69,7 +69,7 @@ walkthrough:
     - path: tools/local_api.py
       explanation: "Serves the API Lambda over HTTP with moto in the same process, translating requests to payload 2.0 events. A lock serialises requests because moto is not thread-safe, and click events are drained into hourly counts before stats requests, standing in for the stream."
     - path: web/src/routes/links/[code]/+page.svelte
-      explanation: "Stats page: loads /links/{code}/stats, shows a drift badge, the link facts, and the last 24 closed hours via lastClosedHours() and HourlyChart (SVG bars plus a table). It states the noise size, computed from epsilon."
+      explanation: "Stats page: loads /links/{code}/stats, shows a drift badge, the link facts, and the last 24 settled hours via lastSettledHours() and HourlyChart (SVG bars plus a table). It states the noise size, computed from epsilon."
     - path: infra/functions.tf
       explanation: "One zip built by make package, five functions created with for_each, each with its own role listing only the DynamoDB actions its code calls; stream consumers also get stream read permissions."
     - path: infra/events.tf
@@ -80,6 +80,6 @@ results:
   - {metric: "Redirect latency, local API at 50 requests/s for 60 s", value: "p50 6.6 ms, p95 8.2 ms, p99 32.3 ms, 0 of 3,050 failed", source: "docs/results/load-test-local.md"}
   - {metric: "Local API ceiling (200/s target)", value: "171 requests/s achieved, p95 590 ms (single lock around moto)", source: "docs/results/load-test-local.md"}
   - {metric: "SimHash bits for 5% / 25% word edits", value: "max 17 of 64 / means 22 to 24; threshold set at 18", source: "docs/results/drift-threshold.md"}
-  - {metric: "Python tests and line coverage", value: "102 passed, 99% of 482 statements", source: "uv run pytest --cov (2026-12-11)"}
+  - {metric: "Python tests and line coverage", value: "105 passed, 99% of 510 statements", source: "uv run pytest --cov (2026-12-22)"}
   - {metric: "Dashboard unit tests", value: "15 passed", source: "npm test in web/ (2026-12-11)"}
 

@@ -2,7 +2,7 @@
 
 A URL shortener that notices when the page behind a link has changed since it was shared, and counts clicks without storing who clicked.
 
-**Status:** in progress. The design, library choices and build path are in
+**Status:** built and tested locally; not deployed. The design, library choices and build path are in
 [docs/study-guide.pdf](docs/study-guide.pdf) and [docs/spec.yaml](docs/spec.yaml);
 the request flow and table layout are in [docs/architecture.md](docs/architecture.md).
 
@@ -44,12 +44,10 @@ All from local runs; nothing here is measured on AWS yet.
 - Drift threshold of 18 of 64 SimHash bits: none of 90 trials replacing 5% of a page's
   words reached it (max 17); 25% edits averaged 22 to 24 bits. Method and table:
   [docs/results/drift-threshold.md](docs/results/drift-threshold.md).
-- Python tests: 102, 99% line coverage. Dashboard tests: 15.
+- Python tests: 105, 99% line coverage. Dashboard tests: 15.
 
 ## Known issues
 
-- Hours with no clicks are never published, so the stats reveal exactly which hours
-  had at least one click (ADR 0003 has the fix).
 - Stream delivery is at least once; a retried batch can count clicks twice.
 - No screenshots yet: the dashboard has been built and tested but not captured.
 

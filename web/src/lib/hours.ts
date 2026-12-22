@@ -12,15 +12,15 @@ export function hourBucket(moment: Date): string {
 }
 
 /**
- * The last `count` closed UTC hours before `now`, oldest first, with the
- * published count for each. The current hour is left out because its count is
- * only published once the hour is over.
+ * The last `count` settled UTC hours before `now`, oldest first, with the
+ * published count for each. The current hour and the one that just closed are left
+ * out, as in the API: the closed one may still be waiting for the hourly job.
  */
-export function lastClosedHours(published: HourlyClicks[], now: Date, count = 24): HourSlot[] {
+export function lastSettledHours(published: HourlyClicks[], now: Date, count = 24): HourSlot[] {
   const byHour = new Map(published.map((entry) => [entry.hour, entry.clicks]));
   const currentHour = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours());
   const slots: HourSlot[] = [];
-  for (let back = count; back >= 1; back--) {
+  for (let back = count + 1; back >= 2; back--) {
     const hour = hourBucket(new Date(currentHour - back * 3_600_000));
     slots.push({ hour, clicks: byHour.get(hour) ?? null });
   }
