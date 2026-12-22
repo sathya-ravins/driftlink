@@ -11,8 +11,8 @@
   const plotHeight = height - bottom - top;
 
   let peak = $derived(Math.max(1, ...slots.map((slot) => slot.clicks ?? 0)));
-  // A round axis maximum: the next multiple of 5 above the peak.
-  let axisMax = $derived(Math.ceil(peak / 5) * 5);
+  // The next multiple of 10 above the peak, so the middle tick is a whole number of clicks.
+  let axisMax = $derived(Math.ceil(peak / 10) * 10);
   let barWidth = $derived((width - left) / Math.max(1, slots.length));
 
   function barHeight(clicks: number): number {

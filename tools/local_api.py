@@ -90,6 +90,12 @@ def seed_demo() -> None:
         ("https://docs.python.org/3/library/secrets.html", 8),
     ):
         link = link_store.create(url)
+        # Older than the chart, so its quiet hours get counts like a real link's.
+        table.update_item(
+            Key=store.link_key(link.code),
+            UpdateExpression="SET created_at = :created",
+            ExpressionAttributeValues={":created": (now - timedelta(days=2)).isoformat()},
+        )
         counts: Counter[tuple[str, str]] = Counter()
         for hours_back in range(1, clicks.PUBLISH_LOOKBACK_HOURS + 1):
             hour = now - timedelta(hours=hours_back)

@@ -6,6 +6,10 @@ A URL shortener that notices when the page behind a link has changed since it wa
 [docs/study-guide.pdf](docs/study-guide.pdf) and [docs/spec.yaml](docs/spec.yaml);
 the request flow and table layout are in [docs/architecture.md](docs/architecture.md).
 
+![Stats page for a demo link: drift badge, link details and noisy hourly click counts](docs/images/link-stats.png)
+
+*The local app with the `--demo` data; the clicks are made up.*
+
 ## Running locally
 
 Needs Python 3.12 and [uv](https://docs.astral.sh/uv/). Tests run the Lambda
@@ -49,7 +53,6 @@ All from local runs; nothing here is measured on AWS yet.
 ## Known issues
 
 - Stream delivery is at least once; a retried batch can count clicks twice.
-- No screenshots yet: the dashboard has been built and tested but not captured.
 
 ## Deploying
 
